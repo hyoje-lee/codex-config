@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Local-only git history for local/ (git-ignored by this repo).
+#
+# The history lives in a bare repo inside this clone's git directory
+# (<git-dir>/local.git) and uses local/ as its work tree, so no .git is
+# created inside local/ alongside the templates tracked by the outer repo.
+# It has no remote and must never be pushed: local/ holds machine-specific
+# values. Each clone keeps its own history; deleting the clone deletes it.
+#
+# Usage:
+#   ./local-git init               # create the history repo once per clone
+#   ./local-git snapshot [msg...]  # add -A + commit; default msg: snapshot <KST time>
+#   ./local-git <git args>         # e.g. status, log, diff, restore
+set -euo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WORK_TREE="$REPO/local"
+GIT_DIR_OUTER="$(git -C "$REPO" rev-parse --absolute-git-dir)"
+LOCAL_GIT_DIR="$GIT_DIR_OUTER/local.git"
+
+lgit() {
+    git --git-dir="$LOCAL_GIT_DIR" --work-tree="$WORK_TREE" "$@"
+}
+
+if [[ $# -eq 0 ]]; then
+    echo "사용법: ./local-git init | ./local-git snapshot [메시지] | ./local-git <git 명령>" >&2
+    exit 2
+fi
+
+if [[ "$1" == "init" ]]; then
+    if [[ -d "$LOCAL_GIT_DIR" ]]; then
+        echo "이미 초기화되어 있다: $LOCAL_GIT_DIR"
+        exit 0
+    fi
+    git init --quiet --bare "$LOCAL_GIT_DIR"
+    # *.example is tracked by the outer repo; keep it out of the local history.
+    printf '%s\n' '*.example' >>"$LOCAL_GIT_DIR/info/exclude"
+    # Second guard: the argument check below misses forms like `-c k=v push`.
+    printf '%s\n' '#!/bin/sh' \
+        'echo "local/ 기록은 push하지 않는다." >&2' 'exit 1' \
+        >"$LOCAL_GIT_DIR/hooks/pre-push"
+    chmod +x "$LOCAL_GIT_DIR/hooks/pre-push"
+    echo "로컬 기록 저장소를 만들었다: $LOCAL_GIT_DIR"
+    echo "작업 트리: $WORK_TREE (remote 없음, push 금지)"
+    exit 0
+fi
+
+if [[ ! -d "$LOCAL_GIT_DIR" ]]; then
+    echo "로컬 기록 저장소가 없다. 먼저 ./local-git init을 실행한다." >&2
+    exit 1
+fi
+
+# Guard against accidentally publishing machine-specific values.
+case "$1" in
+    push|remote|fetch|pull|clone|submodule)
+        echo "local/ 기록은 이 클론 전용이라 '$1' 명령을 허용하지 않는다." >&2
+        exit 1
+        ;;
+    # clean deletes uncommitted files that the history cannot bring back
+    # (with -x it also ignores info/exclude and deletes *.example).
+    # restore/checkout/reset stay allowed: they are how you recover an
+    # earlier state.
+    clean)
+        echo "'clean' 명령은 local/의 커밋되지 않은 파일을 지울 수 있어 허용하지 않는다." >&2
+        exit 1
+        ;;
+    # stash deletes nothing, but it has no use here and hides live settings
+    # from local/ until popped.
+    stash)
+        echo "'stash' 명령은 local/ 기록에 쓸 일이 없어 허용하지 않는다. 변경을 남기려면 ./local-git snapshot을 쓴다." >&2
+        exit 1
+        ;;
+esac
+
+if [[ "$1" == "snapshot" ]]; then
+    shift
+    message="$*"
+    if [[ -z "$message" ]]; then
+        message="snapshot $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M:%S KST')"
+    fi
+    lgit add -A
+    if lgit diff --cached --quiet; then
+        echo "변경 없음"
+        exit 0
+    fi
+    lgit commit --quiet -m "$message"
+    lgit log -1 --format='기록했다: %h %s'
+    exit 0
+fi
+
+lgit "$@"

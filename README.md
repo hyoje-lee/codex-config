@@ -21,6 +21,8 @@ Codex를 더 편하게 사용하기 위한 커스텀 skill과 전역 지시문�
 - `codex-sync-to-home` — `home/skills/`는 `~/.agents/skills/`, 나머지는 `~/.codex/`에 반영한다. `config.toml`은 현재 `~/.codex/config.toml` + `home/config.toml` + 선택적 `local/config.override.toml`을 merge해서 쓴다. 또한 `local/codex-proxy-wrapper.sh`(실제 값)가 있고 `~/.bashrc`에 래퍼가 아직 없으면 한 번 설치한다(아래 참고). **사용자가 명시적으로 지시했을 때만 실행한다.**
 - `codex-diff-with-home` — `home/`과 두 실제 대상(`~/.codex/`, `~/.agents/skills/`)의 차이 확인. `config.toml`은 실제 sync 때 만들어질 merge 결과와 비교하고, codex 래퍼는 설치/보존 여부를 안내한다. 실체는 `codex-sync-to-home --dry-run`의 얇은 래퍼라, 무엇이 바뀌는지 계산하는 로직(래퍼 판정·legacy/retired skill 탐지 포함)은 `codex-sync-to-home` 한 곳에만 있다.
 - `codex-merge-config` — `config.toml` merge helper. `codex-sync-to-home`/`codex-diff-with-home`에서 호출하며, 줄바꿈이 있는 문자열은 읽기 쉬운 TOML multiline basic string으로 정규화한다.
+- `local-git` — git-ignored인 `local/`의 변경 이력을 이 클론 안에만 기록한다. 사용법은 아래를 참고한다.
+- `tests/local-git.sh` — 임시 일반 저장소와 submodule에서 로컬 기록·snapshot·명령 차단을 검증한다. 실제 머신 설정은 읽거나 기록하지 않는다.
 - `tests/config-merge.sh` — current + baseline + override의 보존·우선순위와 multiline 문자열 round-trip을 임시 파일에서 검증한다.
 - `tests/inspect-session.py` — `python3 -B tests/inspect-session.py`로 세션 검색·rollout 파싱·마스킹·읽기 전용 동작을 임시 기록에서 검증한다. `inspect-session`은 홈 적용 후 `$inspect-session <thread ID 또는 제목 또는 rollout 경로>`로 호출한다.
 - `tests/session-dashboard-core.py`와 `tests/session-dashboard-ui.py` — `python3 -B tests/session-dashboard-core.py`, `python3 -B tests/session-dashboard-ui.py`로 임시 기록에서 대시보드의 수집·요약 근거·서버·내보내기와 화면 데이터 계약을 검증한다. UI 계약 검사는 실제 브라우저 조작 검증을 대신하지 않는다.
@@ -33,6 +35,45 @@ Codex를 더 편하게 사용하기 위한 커스텀 skill과 전역 지시문�
 2. `./codex-diff-with-home`으로 차이를 확인한다.
 3. 필요할 때 `./codex-sync-to-home`으로 `~/.codex/`에 반영한다.
 4. `git commit`으로 변경 이력을 남긴다(`local/`의 실제 머신 값은 커밋되지 않는다).
+
+## `local/` 변경 이력
+
+`./local-git`은 `local/`을 작업 트리로 사용하는 클론 전용 bare 저장소를 `<git-dir>/local.git`에 만든다. 일반 클론에서는 `.git/local.git`, submodule에서는 부모의 `.git/modules/codex-config/local.git`에 기록된다. `local/` 안에는 `.git`을 만들지 않아 바깥 저장소가 추적하는 템플릿과 분리한다. `*.example`은 로컬 기록에서 제외한다.
+
+Codex의 `local/`은 TOML override와 런타임 래퍼의 재료이며, 일반 파일을 홈으로 복사하는 디렉터리가 아니다. 로컬 이력 기록은 기존 merge·래퍼 설치 동작을 바꾸지 않는다.
+
+```bash
+./local-git init
+./local-git status
+./local-git snapshot             # 기본 메시지: snapshot <KST 시각>
+./local-git snapshot "설명"
+./local-git log --oneline
+./local-git restore --source=<커밋> -- <파일>
+```
+
+- `snapshot`은 `add -A`와 `commit`을 실행한다. 변경이 없으면 `변경 없음`을 출력하고 정상 종료한다. 에이전트가 실행할 때는 일반 커밋과 마찬가지로 메시지를 먼저 제안하고 승인을 받아야 한다.
+- 이력은 이 클론에만 남기며 원격을 추가하거나 push하지 않는다. 래퍼는 `push`·`remote`·`fetch`·`pull`·`clone`·`submodule`을 차단하고, 초기화할 때 설치하는 `pre-push` hook도 push를 막는다.
+- `clean`은 기록되지 않은 파일과 `-x` 사용 시 템플릿까지 삭제할 수 있어 차단한다. `stash`도 사용하지 않고 `snapshot`으로 기록한다. `restore`·`checkout`·`reset`은 복구용으로 허용하지만 미커밋 변경을 덮어쓸 수 있다.
+- 래퍼는 첫 인자만 검사하므로 전역 옵션을 앞에 붙이면 명령 검사를 우회할 수 있다. 명령 차단은 실수 방지 장치이며, push hook도 강제로 우회할 수 있다.
+- 클론을 삭제하면 이력도 사라진다. 새 클론에는 기록이 따라오지 않는다.
+
+## 외부 skill
+
+외부 skill은 필요한 파일만 특정 커밋에서 받아 `home/skills/`에 보관한다. 받은 파일을 직접 수정하지 않고 원본 커밋을 갱신한다.
+
+| skill | 원본 저장소 | 원본 경로 | 고정 커밋 |
+|---|---|---|---|
+| `herdr-core` | [herdrdev/herdr-core](https://github.com/herdrdev/herdr-core) | `skills/herdr-core/SKILL.md` | `d21484342a1431b018f41e753b328ad049983649` (`v0.1.23`) |
+
+`herdr-core`는 CLI `hc`의 진입점이다. 실제 사용법은 설치된 바이너리의 `hc --skill`과 `herdr-app --skill`에서 읽는다. 예전 `herdr` 명령용 skill과는 다르며, 자동 호출을 허용하는 원본 정책을 유지한다.
+
+갱신할 때는 `git ls-remote --tags https://github.com/herdrdev/herdr-core.git`으로 버전을 확인하고, 정한 커밋의 파일을 받은 뒤 diff와 위 표를 갱신한다.
+
+```bash
+COMMIT=<커밋 해시>
+curl -fsSL -o home/skills/herdr-core/SKILL.md \
+  "https://raw.githubusercontent.com/herdrdev/herdr-core/$COMMIT/skills/herdr-core/SKILL.md"
+```
 
 ## session-dashboard
 
