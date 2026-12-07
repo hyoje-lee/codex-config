@@ -125,7 +125,11 @@ cp local/config.override.toml.example local/config.override.toml
 
 설정을 바꾼 뒤에는 새 Codex 세션에서 확인하고, 설치된 CLI가 지원하면 `codex debug prompt-input`으로 초기 prompt의 role과 주입 횟수를 점검한다. 이 검증은 초기 prompt 구성만 확인하며, compaction 뒤 지침이 다시 주입된다고 보장하지 않는다.
 
-문체 본문은 한국어 형태론과 대조 예시의 정밀도를 유지하기 위해 이 저장소의 agent instruction 영어 기본 원칙에 대한 예외로 한국어를 사용한다. Claude의 `home/output-styles/fluent-korean.md`가 바뀌면 Codex 전용 범위 설명은 보존하고 본문의 차이만 수동으로 대조하여 반영한다.
+문체 본문은 한국어 형태론과 대조 예시의 정밀도를 유지하기 위해 이 저장소의 agent instruction 영어 기본 원칙에 대한 예외로 한국어를 사용한다. 본문의 원본은 Claude `home/output-styles/fluent-korean-concise.md`의 "한국어 문장" 절이다. 같은 스타일의 "응답 구성" 절은 Claude Code의 답변 형식을 전제로 하고, 대부분 Codex 모델 기본 프롬프트에 이미 있어 옮기지 않는다. 원본이 바뀌면 Codex 전용 부분은 보존하고 본문의 차이만 수동으로 대조하여 반영한다. Codex 전용 부분은 다음 세 가지다.
+
+- 맨 앞의 범위 설명 문단은 출력 언어를 고르지 않는다는 점을 밝힌다.
+- "어조" 절은 모델 기본 프롬프트의 사용자 어조 맞추기(`gpt-6.1-sol`의 Writing style)를 한국어 문장에서 어떻게 적용할지 정한다. 원본에서는 "응답 구성" 절에 있던 조항이다.
+- "답변 전 점검"의 첫 문장 기준은 최종 답변에만 적용하도록 범위를 좁혔다.
 
 ## 머신 종속 설정 (프록시·CA 로그인 래퍼)
 
